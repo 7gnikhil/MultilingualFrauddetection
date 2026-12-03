@@ -49,6 +49,11 @@ class Settings:
     max_body_bytes: int
     rate_limit_per_minute: int
 
+    # Deployment environment: True when running on Vercel (the VERCEL
+    # env var is set there). Production fails closed where dev stays open
+    # (admin export) and hides the API docs.
+    is_production: bool = False
+
     @property
     def github_configured(self) -> bool:
         return bool(self.github_token and self.feedback_repo)
@@ -93,4 +98,5 @@ def get_settings(fresh: bool = False) -> Settings:
         max_batch_rows=_int_env("MAX_BATCH_ROWS", 500),
         max_body_bytes=_int_env("MAX_BODY_BYTES", 1_048_576),
         rate_limit_per_minute=_int_env("RATE_LIMIT_PER_MINUTE", 120),
+        is_production=bool(os.environ.get("VERCEL")),
     )

@@ -120,7 +120,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     store = build_store(settings)
     limiter = RateLimiter(settings.rate_limit_per_minute)
 
-    app = FastAPI(title="Fraud Detector Feedback API", version="1.0.0")
+    app = FastAPI(
+        title="Fraud Detector Feedback API",
+        version="1.0.0",
+        # The API docs are a free map for attackers; keep them in dev only.
+        docs_url=None if settings.is_production else "/docs",
+        redoc_url=None if settings.is_production else "/redoc",
+        openapi_url=None if settings.is_production else "/openapi.json",
+    )
     app.state.settings = settings
     app.state.store = store
 
@@ -146,13 +153,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     )
         return await call_next(request)
 
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        return response
+
     # -- basic routes ----------------------------------------------------
 
     @app.get("/health")
     def health() -> dict[str, Any]:
         return {
             "status": "ok",
-            "storage": "github" if settings.use_github_store else "local",
             "time": datetime.now(timezone.utc).isoformat(),
         }
 
@@ -250,6 +264,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def export_csv(
         x_admin_api_key: str | None = Header(default=None),
     ) -> PlainTextResponse:
+        if not settings.admin_api_key and settings.is_production:
+            # Fail closed: an unconfigured production deployment must
+            # never serve the export. (Dev mode without a key stays open
+            # on purpose; the tests cover both behaviours.)
+            raise HTTPException(
+                status_code=503,
+                detail="export is disabled: ADMIN_API_KEY is not configured",
+            )
         if settings.admin_api_key:
             if not x_admin_api_key or not secrets.compare_digest(
                 x_admin_api_key, settings.admin_api_key
