@@ -71,7 +71,7 @@ def test_health(client: TestClient) -> None:
     assert resp.status_code == 200
     body = resp.json()
     assert body["status"] == "ok"
-    assert body["storage"] == "local"
+    assert "storage" not in body
 
 
 def test_model_manifest(client: TestClient) -> None:
@@ -205,6 +205,28 @@ def test_export_csv_requires_admin_key_when_configured(
         "/v1/feedback/export.csv", headers={"X-Admin-API-Key": "test-admin-key"}
     )
     assert ok.status_code == 200
+
+
+def test_export_csv_fails_closed_in_production(settings: Settings) -> None:
+    settings.is_production = True
+    settings.admin_api_key = None
+    client = TestClient(create_app(settings))
+    client.post("/v1/feedback", json=valid_event())
+    assert client.get("/v1/feedback/export.csv").status_code == 503
+
+
+def test_docs_disabled_in_production(settings: Settings) -> None:
+    settings.is_production = True
+    client = TestClient(create_app(settings))
+    assert client.get("/docs").status_code == 404
+    assert client.get("/openapi.json").status_code == 404
+
+
+def test_security_headers_present(client: TestClient) -> None:
+    resp = client.get("/health")
+    assert resp.headers["x-content-type-options"] == "nosniff"
+    assert resp.headers["x-frame-options"] == "DENY"
+    assert resp.headers["referrer-policy"] == "no-referrer"
 
 
 def test_oversized_text_rejected(client: TestClient, settings: Settings) -> None:
